@@ -2,6 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import { SpeedInsights } from '@vercel/speed-insights/react';
+import { Analytics } from '@vercel/analytics/react';
 import App from './App.jsx';
 import ErrorBoundary, { reloadOnceForChunkError } from './components/ErrorBoundary.jsx';
 import './styles/tokens.css';
@@ -48,6 +49,9 @@ ReactDOM.createRoot(document.getElementById('root')).render(
         {/* Vercel Speed Insights — collects RES (LCP/CLS/INP/etc) from real
             users in prod. Renders nothing of its own; in dev it's a no-op. */}
         <SpeedInsights />
+        {/* Vercel Web Analytics — tracks page views and visitor analytics from
+            real users in prod. Renders nothing of its own; in dev it's a no-op. */}
+        <Analytics />
       </BrowserRouter>
     </ErrorBoundary>
   </React.StrictMode>
