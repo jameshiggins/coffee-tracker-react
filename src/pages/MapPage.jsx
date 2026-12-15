@@ -16,9 +16,40 @@ import {
 // Perf: the interactive Leaflet map (Leaflet + markercluster + react-leaflet,
 // ~99 KB gzip) is the single heaviest payload on the site and the LCP element
 // on this landing route. Code-split it behind the facade (MapPanel, below) so
-// the page paints instantly and the map vendor only downloads once the visitor
-// first interacts with the page.
+// the page paints instantly, then load it on its own once the browser is idle
+// after first paint (or sooner, on the visitor's first interaction). Nobody
+// has to touch the page to get a map.
 const LeafletMap = lazy(() => import('../components/LeafletMap.jsx'));
+
+// Upper bound on the idle wait: a busy main thread can postpone
+// requestIdleCallback indefinitely, and the map should never just sit there.
+export const MAP_AUTOLOAD_DEADLINE_MS = 2000;
+
+/** Run `fn` once the page has painted and the browser is idle. Returns a cancel. */
+function whenIdleAfterPaint(fn) {
+  let idleId = null;
+  let timerId = null;
+  const run = () => {
+    if (typeof window.requestIdleCallback === 'function') {
+      idleId = window.requestIdleCallback(fn, { timeout: MAP_AUTOLOAD_DEADLINE_MS });
+    } else {
+      // Safari has no requestIdleCallback; a short timeout after paint is close enough.
+      timerId = window.setTimeout(fn, 200);
+    }
+  };
+  // Double rAF: the first callback fires before the next paint, the second after it,
+  // so the facade (the LCP candidate) is on screen before the map chunk is requested.
+  let raf2 = null;
+  const raf1 = window.requestAnimationFrame(() => {
+    raf2 = window.requestAnimationFrame(run);
+  });
+  return () => {
+    window.cancelAnimationFrame(raf1);
+    if (raf2 !== null) window.cancelAnimationFrame(raf2);
+    if (idleId !== null) window.cancelIdleCallback?.(idleId);
+    if (timerId !== null) window.clearTimeout(timerId);
+  };
+}
 
 export default function MapPage() {
   useSeo({
@@ -341,16 +372,26 @@ function MapPanel({ markers, targetBounds, regionLabel, isDark }) {
   useEffect(() => {
     if (active) return;
     const activate = () => setActive(true);
-    // A broad net so the first thing any real visitor does loads the map.
-    // keydown activates too, but does NOT count as "keyboard activation" for
-    // focus purposes — stealing focus while someone tabs the sidebar would
-    // be worse than not moving it. Only explicitly pressing the facade
-    // button with the keyboard moves focus (see MapPlaceholder onClick).
+    // Load on its own once the page is painted and idle, so a visitor who
+    // just looks gets a live map without having to poke at the placeholder.
+    const cancelIdle = whenIdleAfterPaint(activate);
+    // Any interaction before then loads it right away. keydown activates too,
+    // but does NOT count as "keyboard activation" for focus purposes:
+    // stealing focus while someone tabs the sidebar would be worse than not
+    // moving it. Only pressing the facade button with the keyboard moves
+    // focus (see MapPlaceholder onClick).
     const events = ['pointerdown', 'keydown', 'touchstart', 'wheel', 'mousemove', 'scroll'];
     const opts = { once: true, passive: true };
     events.forEach((e) => window.addEventListener(e, activate, opts));
-    return () => events.forEach((e) => window.removeEventListener(e, activate, opts));
+    return () => {
+      cancelIdle();
+      events.forEach((e) => window.removeEventListener(e, activate, opts));
+    };
   }, [active]);
+
+  // While the chunk downloads after auto-load, the placeholder says so
+  // instead of asking for a tap that's no longer needed.
+  const loadingPlaceholder = <MapPlaceholder regionLabel={regionLabel} loading />;
 
   const placeholder = (
     <MapPlaceholder
@@ -365,7 +406,7 @@ function MapPanel({ markers, targetBounds, regionLabel, isDark }) {
   if (!active) return placeholder;
 
   return (
-    <Suspense fallback={placeholder}>
+    <Suspense fallback={loadingPlaceholder}>
       <LeafletMap
         markers={markers}
         targetBounds={targetBounds}
@@ -379,30 +420,31 @@ function MapPanel({ markers, targetBounds, regionLabel, isDark }) {
 }
 
 /**
- * The facade's resting state: a styled, map-evoking panel with a clear
- * affordance. It's a real keyboard-focusable button (so activation works for
- * keyboard users too), in addition to the window-level interaction listeners
- * in MapPanel.
+ * The facade: a styled, map-evoking panel shown for the moment between first
+ * paint and the map chunk arriving. It's a real keyboard-focusable button, so
+ * pressing it loads the map at once (and moves focus into it for keyboard
+ * users). With `loading`, it's the Suspense fallback while the chunk downloads.
  */
-function MapPlaceholder({ regionLabel, onActivate }) {
+function MapPlaceholder({ regionLabel, onActivate, loading = false }) {
   const suffix =
-    regionLabel && regionLabel !== 'All Canada' ? ` — ${regionLabel}` : '';
+    regionLabel && regionLabel !== 'All Canada' ? ` (${regionLabel})` : '';
   return (
     <button
       type="button"
+      aria-busy={loading || undefined}
       // detail === 0 → the "click" came from Enter/Space, not a pointer.
-      onClick={(e) => onActivate(e.detail === 0)}
+      onClick={(e) => onActivate?.(e.detail === 0)}
       className="absolute inset-0 flex h-full w-full cursor-pointer flex-col items-center
                  justify-center gap-3 px-6 text-center transition-colors
                  bg-surface-muted hover:bg-surface
                  bg-[radial-gradient(circle_at_30%_25%,rgba(111,78,55,0.14),transparent_60%),radial-gradient(circle_at_75%_75%,rgba(139,69,19,0.12),transparent_55%)]"
     >
-      <Icon name="map" size={44} className="text-accent" />
+      <Icon name="map" size={44} className="text-accent motion-safe:animate-pulse" />
       <span className="text-xl font-semibold text-fg">
         Explore Canadian coffee roasters
       </span>
       <span className="max-w-xs text-sm text-fg-muted">
-        Tap to load the interactive map{suffix}.
+        Loading the interactive map{suffix}…
       </span>
     </button>
   );

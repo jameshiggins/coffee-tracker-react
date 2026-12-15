@@ -93,6 +93,8 @@ export async function installApi(
     const method = req.method();
 
     if (pathname === '/api/roasters/summary') return json(route, { roasters });
+    // The map page fetches the full tree; the fixtures carry no coffees, which it handles.
+    if (pathname === '/api/roasters') return json(route, { roasters });
     if (pathname === '/api/me') {
       return signedIn
         ? json(route, {

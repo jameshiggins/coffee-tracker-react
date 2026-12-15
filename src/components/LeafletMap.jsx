@@ -63,13 +63,16 @@ export default function LeafletMap({
           place silently no-ops. A fresh layer per theme is cheap and safe.
           Provider + URL come from mapTiles.js (CARTO with an API key, else
           keyless OSM) — see that file for why. */}
+      {/* Spread only the options that are set: an explicit undefined (e.g.
+          subdomains on the keyless OSM fallback) overrides Leaflet's default
+          and crashes the first tile request. */}
       <TileLayer
         key={`${tiles.provider}-${isDark ? 'dark' : 'light'}`}
         url={tiles.url}
         attribution={tiles.attribution}
-        subdomains={tiles.subdomains}
         maxZoom={tiles.maxZoom}
-        className={tiles.className}
+        {...(tiles.subdomains ? { subdomains: tiles.subdomains } : {})}
+        {...(tiles.className ? { className: tiles.className } : {})}
       />
       <MapBoundsController targetBounds={targetBounds} />
       <FocusOnReady enabled={focusOnMount} />
