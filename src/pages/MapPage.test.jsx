@@ -78,6 +78,14 @@ describe('MapPage', () => {
     expect(screen.queryByTestId('leaflet-map')).not.toBeInTheDocument();
   });
 
+  it('loads the map on its own after first paint, with no interaction', async () => {
+    renderPage();
+    // Nothing is clicked, scrolled or typed: the idle autoload mounts it.
+    const map = await screen.findByTestId('leaflet-map');
+    // Autoload never steals focus.
+    expect(map).toHaveAttribute('data-focus', 'false');
+  });
+
   it('exposes every pinned roaster in the sr-only parallel nav', async () => {
     renderPage();
     const nav = await screen.findByRole('navigation', { name: /roasters pinned on the map/i });

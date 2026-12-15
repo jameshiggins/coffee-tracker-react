@@ -41,7 +41,9 @@ jobs:
   # against a mocked API). Catches what jsdom cannot: overlapping text,
   # sideways overflow, truncation that doesn't truncate. See playwright.config.js.
   e2e:
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest moved to 26.04, which Playwright's chromium
+    # install doesn't support yet. Revisit after a Playwright upgrade.
+    runs-on: ubuntu-24.04
 
     steps:
       - uses: actions/checkout@v6
